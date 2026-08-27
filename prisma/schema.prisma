@@ -1,0 +1,229 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  ADMIN
+  ADVISOR
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum ClientStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum LeadSource {
+  REFERRAL
+  WALK_IN
+  WEBSITE
+  OTHER
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  IN_PROGRESS
+  CONVERTED
+  LOST
+}
+
+enum PolicyType {
+  HEALTH
+  TERM
+}
+
+enum PaymentFrequency {
+  MONTHLY
+  QUARTERLY
+  HALF_YEARLY
+  YEARLY
+  ONE_TIME
+}
+
+enum PolicyStatus {
+  ACTIVE
+  INACTIVE
+  MATURED
+}
+
+enum MutualFundType {
+  SIP
+  LUMPSUM
+}
+
+enum MutualFundStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum InteractionType {
+  CALL
+  MEETING
+}
+
+// Per-prefix sequence source for human-readable UIDs (ADV001, CL001, LD001, POL001, MF001).
+// Incremented inside a transaction in lib/uid.ts; avoids the old app's race-prone
+// "max(id)+1" scheme.
+model Counter {
+  prefix String @id
+  value  Int    @default(0)
+}
+
+model User {
+  id        String     @id @default(uuid())
+  userUid   String
+  name      String
+  email     String
+  mobile    String?
+  password  String
+  role      Role       @default(ADVISOR)
+  status    UserStatus @default(ACTIVE)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  deletedAt DateTime?
+
+  clients      Client[]
+  leads        Lead[]
+  policies     InsurancePolicy[]
+  mutualFunds  MutualFund[]
+  interactions Interaction[]
+
+  @@map("users")
+}
+
+model Client {
+  id        String       @id @default(uuid())
+  clientUid String
+  advisorId String
+  advisor   User         @relation(fields: [advisorId], references: [id], onDelete: Cascade)
+  name      String
+  mobile    String
+  dob       DateTime?
+  pan       String?
+  aadhaar   String?
+  address   String?
+  status    ClientStatus @default(ACTIVE)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  deletedAt DateTime?
+
+  // Set when this client was created by converting a Lead.
+  convertedFromLeadId String? @unique
+  convertedFromLead   Lead?   @relation("LeadToClient", fields: [convertedFromLeadId], references: [id])
+
+  // Set on the previous Client row when it was reverted back into a Lead.
+  revertedToLead Lead? @relation("ClientToLead")
+
+  insurancePolicies InsurancePolicy[]
+  mutualFunds       MutualFund[]
+  interactions      Interaction[]
+
+  @@index([advisorId])
+  @@map("clients")
+}
+
+model Lead {
+  id        String     @id @default(uuid())
+  leadUid   String
+  advisorId String
+  advisor   User       @relation(fields: [advisorId], references: [id], onDelete: Cascade)
+  name      String
+  mobile    String
+  email     String?
+  pan       String?
+  dob       DateTime?
+  source    LeadSource @default(OTHER)
+  status    LeadStatus @default(NEW)
+  notes     String?
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  deletedAt DateTime?
+
+  // Set when this lead was converted into a Client.
+  convertedToClient Client? @relation("LeadToClient")
+
+  // Set when this lead was created by reverting a Client back to lead status.
+  revertedFromClientId String? @unique
+  revertedFromClient   Client? @relation("ClientToLead", fields: [revertedFromClientId], references: [id])
+
+  @@index([advisorId])
+  @@map("leads")
+}
+
+model InsurancePolicy {
+  id                String           @id @default(uuid())
+  policyUid         String
+  advisorId         String
+  advisor           User             @relation(fields: [advisorId], references: [id], onDelete: Cascade)
+  clientId          String
+  client            Client           @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  policyType        PolicyType
+  company           String
+  policyNumber      String
+  sumAssured        Decimal          @db.Decimal(15, 2)
+  premium           Decimal          @db.Decimal(15, 2)
+  paymentFrequency  PaymentFrequency
+  nextDueDate       DateTime
+  maturityDate      DateTime
+  status            PolicyStatus     @default(ACTIVE)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  deletedAt         DateTime?
+
+  @@index([advisorId])
+  @@index([clientId])
+  @@map("insurance_policies")
+}
+
+model MutualFund {
+  id               String           @id @default(uuid())
+  mfUid            String
+  advisorId        String
+  advisor          User             @relation(fields: [advisorId], references: [id], onDelete: Cascade)
+  clientId         String
+  client           Client           @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  fundName         String
+  folioNumber      String
+  type             MutualFundType
+  amount           Decimal          @db.Decimal(15, 2)
+  paymentFrequency PaymentFrequency
+  nextDueDate      DateTime?
+  status           MutualFundStatus @default(ACTIVE)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  deletedAt        DateTime?
+
+  @@index([advisorId])
+  @@index([clientId])
+  @@map("mutual_funds")
+}
+
+model Interaction {
+  id            String          @id @default(uuid())
+  advisorId     String
+  advisor       User            @relation(fields: [advisorId], references: [id], onDelete: Cascade)
+  clientId      String
+  client        Client          @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  date          DateTime
+  type          InteractionType
+  notes         String
+  nextFollowup  DateTime?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  deletedAt     DateTime?
+
+  @@index([advisorId])
+  @@index([clientId])
+  @@map("interactions")
+}
